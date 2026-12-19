@@ -15,6 +15,18 @@ import {
 } from "@/lib/metas";
 import { conNuevas, tieneCiclo } from "@/lib/dependencias";
 import { partes, puestosSiExcede } from "@/lib/pagos";
+import {
+  esEstadoValido,
+  esFechaIso,
+  esUuid,
+  MAX_NOTA_PAGO,
+  MAX_NOTAS_ACCION,
+  MAX_TITULO_ACCION,
+  normalizarDuracion,
+  normalizarSemana,
+  validarMonto,
+  validarMontoOpcional,
+} from "@/lib/validacion";
 import { listarMiembros } from "./datos";
 import { IDEAS, SIN_META, type Destino } from "./tipos";
 
@@ -248,8 +260,11 @@ export async function registrarPago(datos: {
   pagadoPorId?: string | null;
 }): Promise<{ error?: string }> {
   const { bodaId } = await bodaActiva();
-  const monto = Number(datos.monto);
-  if (!Number.isFinite(monto) || monto <= 0) return { error: "Ese monto no se entiende." };
+  if (!esUuid(datos.accionId)) return { error: "Esa acción ya no está." };
+  const monto = validarMonto(datos.monto);
+  if (!monto) return { error: "Ese monto no se entiende." };
+  if (!esFechaIso(datos.fecha)) return { error: "Esa fecha no es válida." };
+  const nota = datos.nota ? datos.nota.trim().slice(0, MAX_NOTA_PAGO) || null : null;
 
   // La acción tiene que ser de esta boda: sin esto, un accionId ajeno colaría
   // un pago en otra boda.
@@ -268,10 +283,10 @@ export async function registrarPago(datos: {
   await getDb().insert(pagos).values({
     bodaId,
     accionId: datos.accionId,
-    monto: monto.toFixed(2),
+    monto,
     pagadoPorId,
     fecha: datos.fecha,
-    nota: datos.nota,
+    nota,
   });
 
   revalidarBoda();
@@ -308,8 +323,11 @@ export async function registrarPagoRepartido(
   nota: string | null,
 ): Promise<{ error?: string }> {
   const { bodaId } = await bodaActiva();
-  const total = Number(monto);
-  if (!Number.isFinite(total) || total <= 0) return { error: "Ese monto no se entiende." };
+  if (!esUuid(accionId)) return { error: "Esa acción ya no está." };
+  const total = validarMonto(monto);
+  if (!total) return { error: "Ese monto no se entiende." };
+  if (!esFechaIso(fecha)) return { error: "Esa fecha no es válida." };
+  const notaLimpia = nota ? nota.trim().slice(0, MAX_NOTA_PAGO) || null : null;
 
   const [accion] = await getDb()
     .select({ id: acciones.id })
@@ -325,7 +343,7 @@ export async function registrarPagoRepartido(
   if (elegidos.length !== pedidos.size) return { error: "Esa persona no es de esta boda." };
   if (elegidos.length < 2) return { error: "Elige al menos dos personas para repartir." };
 
-  const trozos = partes(total.toFixed(2), elegidos.length);
+  const trozos = partes(total, elegidos.length);
   await getDb()
     .insert(pagos)
     .values(
@@ -335,7 +353,7 @@ export async function registrarPagoRepartido(
         monto: trozos[i],
         pagadoPorId,
         fecha,
-        nota,
+        nota: notaLimpia,
       })),
     );
 
@@ -364,8 +382,19 @@ export async function crearAccion(datos: {
 }) {
   const { bodaId } = await bodaActiva();
   const titulo = datos.titulo.trim();
-  if (!titulo) throw new Error("Falta el título");
+  if (!titulo || titulo.length > MAX_TITULO_ACCION) throw new Error("Título inválido");
+  const montoRes = validarMontoOpcional(datos.monto);
+  if (!montoRes.ok) throw new Error("Monto inválido");
+  const semanaRes = normalizarSemana(datos.inicioSemanas);
+  if (!semanaRes.ok) throw new Error("Semana inválida");
+  const duracionRes = normalizarDuracion(datos.duracionSemanas);
+  if (!duracionRes.ok) throw new Error("Duración inválida");
+  if (datos.responsableId && !(await esDeLaBoda(datos.responsableId))) {
+    throw new Error("Esa persona no es de esta boda");
+  }
+  if (datos.metaId && !esUuid(datos.metaId)) throw new Error("Esa meta no es de esta boda");
   await exigirMetaDeLaBoda(bodaId, datos.metaId);
+  const notas = datos.notas ? datos.notas.trim().slice(0, MAX_NOTAS_ACCION) || null : null;
 
   // `orden` ya no es la posición en un carril: es el contador de llegada que
   // desempata a las que caen en la misma semana (docs/metas.md §3).
@@ -378,11 +407,11 @@ export async function crearAccion(datos: {
     bodaId,
     titulo,
     cuestaTiempo: datos.cuestaTiempo,
-    monto: datos.monto,
+    monto: montoRes.valor,
     responsableId: datos.responsableId,
-    notas: datos.notas,
-    inicioSemanas: datos.inicioSemanas,
-    duracionSemanas: datos.duracionSemanas,
+    notas,
+    inicioSemanas: semanaRes.valor,
+    duracionSemanas: duracionRes.valor,
     metaId: datos.metaId,
     esHito: datos.esHito,
     orden: siguiente,
@@ -410,20 +439,32 @@ export async function editarAccion(
   },
 ) {
   const { bodaId } = await bodaActiva();
+  if (!esUuid(id)) throw new Error("Esa acción ya no está");
   const titulo = datos.titulo.trim();
-  if (!titulo) throw new Error("Falta el título");
+  if (!titulo || titulo.length > MAX_TITULO_ACCION) throw new Error("Título inválido");
+  const montoRes = validarMontoOpcional(datos.monto);
+  if (!montoRes.ok) throw new Error("Monto inválido");
+  const semanaRes = normalizarSemana(datos.inicioSemanas);
+  if (!semanaRes.ok) throw new Error("Semana inválida");
+  const duracionRes = normalizarDuracion(datos.duracionSemanas);
+  if (!duracionRes.ok) throw new Error("Duración inválida");
+  if (datos.responsableId && !(await esDeLaBoda(datos.responsableId))) {
+    throw new Error("Esa persona no es de esta boda");
+  }
+  if (datos.metaId && !esUuid(datos.metaId)) throw new Error("Esa meta no es de esta boda");
   await exigirMetaDeLaBoda(bodaId, datos.metaId);
+  const notas = datos.notas ? datos.notas.trim().slice(0, MAX_NOTAS_ACCION) || null : null;
 
   await getDb()
     .update(acciones)
     .set({
       titulo,
       cuestaTiempo: datos.cuestaTiempo,
-      monto: datos.monto,
+      monto: montoRes.valor,
       responsableId: datos.responsableId,
-      notas: datos.notas,
-      inicioSemanas: datos.inicioSemanas,
-      duracionSemanas: datos.duracionSemanas,
+      notas,
+      inicioSemanas: semanaRes.valor,
+      duracionSemanas: duracionRes.valor,
       metaId: datos.metaId,
       esHito: datos.esHito,
       actualizadaEl: new Date(),
@@ -446,14 +487,15 @@ export async function ponerTotal(
   monto: string,
 ): Promise<{ error?: string; puestos?: string }> {
   const { bodaId } = await bodaActiva();
-  const valor = Number(monto);
-  if (!monto.trim() || !Number.isFinite(valor) || valor <= 0) {
+  if (!esUuid(accionId)) return { error: "Esa acción ya no está." };
+  const valor = validarMonto(monto);
+  if (!valor) {
     return { error: "Ese monto no se entiende." };
   }
 
   const guardada = await getDb()
     .update(acciones)
-    .set({ monto: valor.toFixed(2), actualizadaEl: new Date() })
+    .set({ monto: valor, actualizadaEl: new Date() })
     .where(and(eq(acciones.id, accionId), eq(acciones.bodaId, bodaId)))
     .returning({ id: acciones.id });
   if (guardada.length === 0) return { error: "Esa acción ya no está." };
@@ -462,7 +504,7 @@ export async function ponerTotal(
     .select({ monto: pagos.monto })
     .from(pagos)
     .where(and(eq(pagos.accionId, accionId), eq(pagos.bodaId, bodaId)));
-  const puestos = puestosSiExcede(valor.toFixed(2), pagosDeLaAccion);
+  const puestos = puestosSiExcede(valor, pagosDeLaAccion);
 
   revalidarBoda();
   return puestos ? { puestos } : {};
@@ -485,12 +527,13 @@ export async function ponerEnSemana(
   inicioSemanas: number | null,
 ): Promise<{ error?: string }> {
   const { bodaId } = await bodaActiva();
-  const semana =
-    inicioSemanas === null ? null : Math.trunc(Math.max(-260, Math.min(260, inicioSemanas)));
+  if (!esUuid(id)) return { error: "Esa cosa ya no está." };
+  const semanaRes = normalizarSemana(inicioSemanas);
+  if (!semanaRes.ok) return { error: "Esa semana no es válida." };
 
   const guardada = await getDb()
     .update(acciones)
-    .set({ inicioSemanas: semana, actualizadaEl: new Date() })
+    .set({ inicioSemanas: semanaRes.valor, actualizadaEl: new Date() })
     .where(and(eq(acciones.id, id), eq(acciones.bodaId, bodaId)))
     .returning({ id: acciones.id });
   if (guardada.length === 0) return { error: "Esa cosa ya no está." };
@@ -568,6 +611,7 @@ export async function moverAccion(id: string, destino: Destino): Promise<{ error
 
 export async function cambiarEstado(id: string, estado: Estado) {
   const { bodaId } = await bodaActiva();
+  if (!esUuid(id) || !esEstadoValido(estado)) return;
   await getDb()
     .update(acciones)
     .set({ estado, actualizadaEl: new Date() })

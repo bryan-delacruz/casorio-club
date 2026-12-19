@@ -22,8 +22,7 @@ async function bodaActiva() {
 }
 
 function refrescar() {
-  revalidatePath("/mi-boda/bernie");
-  revalidatePath("/mi-boda");
+  revalidatePath("/mi-boda", "layout");
 }
 
 /**

@@ -22,6 +22,9 @@ export function cifrar(texto: string): string {
 
 export function descifrar(valor: string): string {
   const datos = Buffer.from(valor, "base64url");
+  if (datos.length < 28) {
+    throw new Error("Valor cifrado truncado");
+  }
   const decipher = createDecipheriv("aes-256-gcm", llave(), datos.subarray(0, 12));
   decipher.setAuthTag(datos.subarray(12, 28));
   return Buffer.concat([decipher.update(datos.subarray(28)), decipher.final()]).toString("utf8");
