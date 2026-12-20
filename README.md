@@ -1,13 +1,17 @@
 # Casorio Club | Plan Your Civil Wedding Together
 
+[![CI](https://github.com/bryan-delacruz/casorio-club/actions/workflows/ci.yml/badge.svg)](https://github.com/bryan-delacruz/casorio-club/actions/workflows/ci.yml)
 ![Next.js](https://img.shields.io/badge/next.js_16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/typescript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Clerk](https://img.shields.io/badge/clerk-6C47FF?style=for-the-badge&logo=clerk&logoColor=white)
 ![Neon](https://img.shields.io/badge/neon_postgres-00E599?style=for-the-badge&logo=postgresql&logoColor=black)
 ![Drizzle](https://img.shields.io/badge/drizzle_orm-C5F74F?style=for-the-badge&logo=drizzle&logoColor=black)
 ![TailwindCSS](https://img.shields.io/badge/tailwindcss-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![License: MIT](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)
 
 **Live:** [casorio-club.vercel.app](https://casorio-club.vercel.app) — click **Probar la demo** to enter a sample wedding with one click, no password. It resets itself every day.
+
+![Casorio Club: collaborative civil wedding checklist and workspace](./docs/preview.webp)
 
 A shared workspace for couples planning a civil wedding in Peru. Paperwork, to-dos, purchases and expenses live in one place, and both partners (plus anyone they invite) work on the same board.
 
@@ -57,3 +61,19 @@ The UI is in Spanish, for its target users.
    ```
 
 Open [http://localhost:3000](http://localhost:3000).
+
+## Tests & quality checks
+
+```bash
+pnpm lint
+pnpm exec next typegen && pnpm typecheck
+pnpm test            # 227 unit tests (node:test): timeline projection, cents arithmetic, validation & theme tokens
+pnpm build
+```
+
+All checks run automatically in GitHub Actions on every push and pull request.
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
+
